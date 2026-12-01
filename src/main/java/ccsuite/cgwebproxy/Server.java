@@ -1,0 +1,65 @@
+package ccsuite.cgwebproxy;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import io.javalin.Javalin;
+import io.javalin.http.Context;
+
+import static ccsuite.cgwebproxy.Tab.M;
+
+/** Local, localhost-only, OpenAI-shaped: GET /v1/usage, POST /v1/images/generations (json), POST /v1/images/edits (multipart). */
+public class Server {
+    final Cgw cgw;
+    final long timeoutMs;
+
+    public Server(Cgw cgw, long timeoutMs) { this.cgw = cgw; this.timeoutMs = timeoutMs; }
+
+    public Javalin start(int port) {
+        var app = Javalin.create(c -> c.showJavalinBanner = false);
+        app.get("/health", ctx -> ctx.result("ok"));
+        app.get("/v1/usage", ctx -> ctx.json(cgw.usage()));
+        app.post("/v1/images/generations", this::generations);
+        app.post("/v1/images/edits", this::edits);
+        app.exception(QuotaException.class, (e, ctx) -> ctx.status(429).json(err("quota_exhausted", e.getMessage())));
+        app.exception(IOException.class, (e, ctx) -> ctx.status(502).json(err("upstream_failed", e.getMessage())));
+        return app.start("127.0.0.1", port);
+    }
+
+    void generations(Context ctx) throws IOException {
+        var body = M.readTree(ctx.body());
+        Path ref = null;
+        if (body.hasNonNull("image_b64")) ref = Files.write(Files.createTempFile("cgw-ref", ".png"), Base64.getDecoder().decode(body.get("image_b64").asText()));
+        reply(ctx, body.path("prompt").asText(), ref, body.path("chat_id").asText(null), body.path("response_format").asText("b64_json"));
+    }
+
+    void edits(Context ctx) throws IOException {
+        var up = ctx.uploadedFile("image");
+        Path ref = null;
+        if (up != null) { ref = Files.createTempFile("cgw-ref", up.extension()); Files.copy(up.content(), ref, java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+        reply(ctx, ctx.formParam("prompt"), ref, ctx.formParam("chat_id"), ctx.formParam("response_format") == null ? "b64_json" : ctx.formParam("response_format"));
+    }
+
+    void reply(Context ctx, String prompt, Path ref, String chatId, String format) throws IOException {
+        if (prompt == null || prompt.isBlank()) { ctx.status(400).json(err("invalid_request", "prompt required")); return; }
+        try {
+            var g = cgw.generate(prompt, ref, chatId, timeoutMs);
+            var out = M.createObjectNode().put("created", System.currentTimeMillis() / 1000).put("conversation_id", g.conversationId()).put("last_message_id", g.currentNode()).put("text", g.text());
+            var data = out.putArray("data");
+            for (var f : g.files()) {
+                ObjectNode d = data.addObject().put("path", f.toString());
+                if ("b64_json".equals(format)) d.put("b64_json", Base64.getEncoder().encodeToString(Files.readAllBytes(f)));
+            }
+            var left = g.quotaAfter().path("image_gen");
+            out.putObject("usage").put("images_used", g.imagesUsed()).put("image_gen_remaining", left.path("remaining").asInt()).put("image_gen_resets", left.path("resetAfter").asText());
+            ctx.json(out);
+        } finally { if (ref != null) Files.deleteIfExists(ref); }
+    }
+
+    static JsonNode err(String type, String msg) { return M.createObjectNode().set("error", M.createObjectNode().put("type", type).put("message", msg)); }
+}

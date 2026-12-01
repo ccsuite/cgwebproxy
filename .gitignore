@@ -1,0 +1,11 @@
+target/
+prp/
+CLAUDE.md
+.claude/
+*.log
+*.jar
+dependency-reduced-pom.xml
+credentials.json
+*.key
+*.pem
+*.p12
