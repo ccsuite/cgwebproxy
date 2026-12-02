@@ -12,7 +12,7 @@ import ccsuite.taskbarslot.tray.TrayCard;
 import ccsuite.taskbarslot.tray.TrayEvent;
 
 /**
- * The card in the taskbar. On the Windows 11 taskbar it is a card window of its own beside the notification area (module taskbarslot, {@link FxTrayCard}): no
+ * The card in the taskbar. On the Windows 11 taskbar it is a card window of its own in a strip the taskbar gives up at its far end (module taskbarslot, {@link FxTrayCard}): no
  * DLL, no registration, it takes room only while cgw runs and needs no other tool. On a Windows 10 / ExplorerPatcher taskbar it is one slot of the shared band:
  * the slot DLL is installed for this user, the card is registered (id, window title, order) so the band is one card longer the next time Explorer creates it,
  * and every second the slot is asked to embed the window of that title; while the band cannot hold it yet the card keeps floating.
@@ -28,7 +28,7 @@ final class Embed {
     Embed(Canvas canvas, Runnable paint, Consumer<TrayEvent> input) { tray = new FxTrayCard(TITLE, ORDER, canvas, paint, input); }
 
     void start() throws Exception {
-        if (TrayCard.route()) { Diag.log("Windows 11 taskbar: the card is a window of its own beside the notification area"); return; }
+        if (TrayCard.route()) { Diag.log("Windows 11 taskbar: the card is a window of its own in a strip at the end of the taskbar"); return; }
         band();
     }
 
