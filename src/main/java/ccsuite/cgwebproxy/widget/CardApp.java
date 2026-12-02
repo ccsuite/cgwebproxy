@@ -15,6 +15,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import ccsuite.taskbarslot.SlotState;
+import ccsuite.taskbarslot.tray.TrayEvent;
 
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -74,7 +75,7 @@ public class CardApp extends Application {
         canvas.setWidth(CardPainter.W * scale);
         canvas.setHeight(CardPainter.H * scale);
         root = new Group(canvas);
-        if (taskbar) { embed = new Embed(); embed.start(); stage = newStage(null); }
+        if (taskbar) { embed = new Embed(canvas, this::paint, this::input); embed.start(); stage = newStage(null); }
         else {
             owner.initStyle(StageStyle.UTILITY);
             owner.setOpacity(0);
@@ -89,7 +90,7 @@ public class CardApp extends Application {
         timer.scheduleWithFixedDelay(this::read, 0, shot == null ? every : 3600, TimeUnit.SECONDS);
         timer.scheduleWithFixedDelay(this::beat, 30, 30, TimeUnit.SECONDS);
         if (taskbar) timer.scheduleWithFixedDelay(() -> Platform.runLater(this::tick), 1, 1, TimeUnit.SECONDS);
-        if (shot == null) stage.show();
+        if (shot == null && !(embed != null && embed.onTray())) stage.show();
     }
 
     /** The card window. In the taskbar the title is the one the slot looks for, there is no owner and no always-on-top (the window becomes a child of the band). */
@@ -111,6 +112,7 @@ public class CardApp extends Application {
         var t0 = System.nanoTime();
         var state = embed.tick();
         Diag.slot(state, t0);
+        if (embed.onTray()) { if (stage.isShowing()) stage.hide(); return; }
         if (state != SlotState.LOST) return;
         Diag.log("the band is gone (Explorer restarted?): making a new card window");
         stage.getScene().setRoot(new Group());
@@ -216,8 +218,24 @@ public class CardApp extends Application {
 
     void page(int d) { if (!pages.isEmpty()) { cur = ((cur + d) % pages.size() + pages.size()) % pages.size(); draw(); } }
 
+    /** The mouse on the card window of the Windows 11 taskbar, in canvas units: the same buttons, hover and wheel as on the floating card (no dragging). */
+    void input(TrayEvent e) {
+        switch (e.kind()) {
+            case MOVE -> { var h = ux(e.x()) < CardPainter.BTN; if (h != hot) { hot = h; draw(); } }
+            case LEAVE -> { if (hot) { hot = false; draw(); } }
+            case PRESS -> { if (ux(e.x()) < CardPainter.BTN) switch (CardPainter.hit(ux(e.x()), uy(e.y()))) { case REFRESH -> refresh(); case BACK -> page(-1); case FORWARD -> page(1); } }
+            case WHEEL -> { if (e.wheel() != 0) page(e.wheel() < 0 ? 1 : -1); }
+            case RIGHT -> { }
+        }
+    }
+
     /** The card is drawn at the largest size that fits the window, centred, on a ground of the card's own colour: a slot taller than the card shows no stripes. */
     void draw() {
+        paint();
+        if (embed != null) embed.show();
+    }
+
+    void paint() {
         var cw = canvas.getWidth();
         var ch = canvas.getHeight();
         if (cw <= 0 || ch <= 0) return;
