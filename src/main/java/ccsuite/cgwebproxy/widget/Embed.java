@@ -25,7 +25,7 @@ final class Embed {
     final FxTrayCard tray;
     Slot slot;
 
-    Embed(Canvas canvas, Runnable paint, Consumer<TrayEvent> input) { tray = new FxTrayCard(TITLE, ORDER, canvas, paint, input); }
+    Embed(Canvas canvas, Runnable paint, Consumer<TrayEvent> input) { tray = new FxTrayCard(TITLE, ORDER, (int) CardPainter.W, (int) CardPainter.H, canvas, paint, input); }
 
     void start() throws Exception {
         if (TrayCard.route()) { Diag.log("Windows 11 taskbar: the card is a window of its own in a strip at the end of the taskbar"); return; }
@@ -35,7 +35,7 @@ final class Embed {
     void band() throws Exception {
         if (slot != null) return;
         Diag.log("slot DLL " + SlotInstaller.install() + ", card registered as " + ID + " order " + ORDER);
-        cards.register(ID, TITLE, ORDER);
+        cards.register(ID, TITLE, ORDER, (int) CardPainter.W, (int) CardPainter.H);
         slot = Slot.registered(cards, ID, TITLE);
         try { Relayout.send(); } catch (RuntimeException | LinkageError notLoadedYet) { /* an older band answers nothing: Explorer reads the cards when it next creates the band */ }
     }
