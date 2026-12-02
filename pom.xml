@@ -5,7 +5,7 @@
 
     <groupId>io.github.ccsuite</groupId>
     <artifactId>ccsuite-cgwebproxy</artifactId>
-    <version>0.1.0-beta.1</version>
+    <version>0.1.0-beta.2</version>
     <packaging>jar</packaging>
     <description>ChatGPT web proxy: image generation (reference image, chat continuation) through a logged-in browser tab, as a CLI and an OpenAI-style local HTTP API.</description>
 
