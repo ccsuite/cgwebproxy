@@ -28,7 +28,7 @@ final class Embed {
     Embed(Canvas canvas, Runnable paint, Consumer<TrayEvent> input) { tray = new FxTrayCard(TITLE, ORDER, (int) CardPainter.W, (int) CardPainter.H, canvas, paint, input); }
 
     void start() throws Exception {
-        if (TrayCard.route()) { Diag.log("Windows 11 taskbar: the card is a window of its own in a strip at the end of the taskbar"); return; }
+        if (TrayCard.route()) { Diag.log("taskbar strip: the card is a window of its own in a strip the taskbar gives up (Windows 11 or Windows 10 taskbar)"); return; }
         band();
     }
 
