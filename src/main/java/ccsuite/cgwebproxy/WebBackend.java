@@ -47,13 +47,20 @@ public class WebBackend implements Backend {
         return g;
     }
 
-    /** Text-only turn: no image quota read, and the chat is hidden from the history list afterwards (best effort). */
-    @Override public Generation chat(String prompt, long timeoutMs) throws IOException {
+    @Override public boolean parallelChats() { return true; }
+
+    /** Text-only turn: no image quota read. A new chat is deleted afterwards (ChatGPT treats is_visible=false as a delete; best effort, also after a timeout) unless keep. */
+    @Override public Generation chat(String prompt, String chatId, boolean keep, long timeoutMs) throws IOException {
+        var parent = chatId == null ? "client-created-root" : web.json("GET", "/conversations/" + chatId, null).path("current_node").asText();
         var since = System.currentTimeMillis() / 1000.0 - 2;
-        var id = send(prompt, null, null, "client-created-root");
-        var res = Outcome.await(web, id, since, timeoutMs);
-        try { web.json("PATCH", "/conversation/" + id, M.createObjectNode().put("is_visible", false)); } catch (Exception ignored) { }
-        return new Generation().conversationId(id).currentNode(res.currentNode).text(res.text);
+        var id = send(prompt, null, chatId, parent);
+        try {
+            var res = Outcome.await(web, id, since, timeoutMs);
+            return new Generation().conversationId(id).currentNode(res.currentNode).text(res.text);
+        } finally {
+            if (chatId == null && !keep)
+                try { web.json("PATCH", "/conversation/" + id, M.createObjectNode().put("is_visible", false)); } catch (Exception ignored) { }
+        }
     }
 
     ObjectNode body(String prompt, Upload up, String chatId, String parent) {

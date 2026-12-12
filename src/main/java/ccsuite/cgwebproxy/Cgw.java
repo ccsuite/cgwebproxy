@@ -46,19 +46,27 @@ public class Cgw {
         }
     }
 
-    /** One text answer in a new chat. Not counted against image_gen, so no quota guard; several may run at once. */
-    public Generation chat(String prompt, long timeoutMs) throws IOException {
+    /**
+     * One text answer: a new chat, or the next turn of chatId. Not counted against image_gen, so no quota guard. Runs in parallel with
+     * other chats when the backend allows it (web); otherwise (the single browser tab) one at a time, and not alongside generate().
+     */
+    public Generation chat(String prompt, String chatId, boolean keep, long timeoutMs) throws IOException {
+        if (backend.parallelChats()) return timedChat(prompt, chatId, keep, timeoutMs);
+        synchronized (this) { return timedChat(prompt, chatId, keep, timeoutMs); }
+    }
+
+    Generation timedChat(String prompt, String chatId, boolean keep, long timeoutMs) throws IOException {
         var t0 = System.nanoTime();
         try {
-            var g = backend.chat(prompt, timeoutMs);
-            log.add("chat", M.createObjectNode().put("ok", true).put("seconds", secs(t0)).put("chars", g.text().length()).put("backend", backend.getClass().getSimpleName()));
+            var g = backend.chat(prompt, chatId, keep, timeoutMs);
+            log.add("chat", M.createObjectNode().put("ok", true).put("seconds", secs(t0)).put("chars", g.text().length()).put("continued", chatId != null)
+                .put("backend", backend.getClass().getSimpleName()));
             return g;
         } catch (IOException | RuntimeException e) {
             log.add("chat", M.createObjectNode().put("ok", false).put("error", String.valueOf(e.getMessage())).put("seconds", secs(t0)));
             throw e;
         }
     }
-
     /** Server limits plus what this machine has actually done, for budgeting. */
     public JsonNode usage() throws IOException {
         var o = M.createObjectNode();

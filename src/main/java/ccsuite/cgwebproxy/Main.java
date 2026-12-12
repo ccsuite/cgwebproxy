@@ -55,11 +55,18 @@ public class Main {
         }
     }
 
-    @Command(name = "chat", description = "Ask ChatGPT one text question in a new chat and print the answer. Costs no image quota.")
+    @Command(name = "chat", description = "Ask ChatGPT one text question (new chat, or --chat to continue one) and print the answer. Costs no image quota.")
     static class Chat extends Base {
         @Parameters(description = "prompt") String prompt;
+        @Option(names = "--chat", description = "continue this conversation id (default: new chat)") String chat;
+        @Option(names = "--keep", description = "keep a new chat (default: it is deleted on ChatGPT after the answer, and a deleted chat cannot be continued); needed for --chat later") boolean keep;
 
-        public Integer call() throws Exception { System.out.println(open().chat(prompt, timeout * 1000L).text()); return 0; }
+        public Integer call() throws Exception {
+            var g = open().chat(prompt, chat, keep, timeout * 1000L);
+            System.out.println(g.text());
+            System.err.println("chat " + g.conversationId());
+            return 0;
+        }
     }
 
     @Command(name = "widget", description = "The daily-quota card in a tray app: two bars per account and for ALL (share of the daily images used, share of the 24 h window gone). One instance: run it again to show the card.")

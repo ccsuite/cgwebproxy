@@ -8,6 +8,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
@@ -26,17 +29,24 @@ class ChatCompletionsTest {
     /** Records what it was asked and counts quota reads; answers "answer to: <prompt>". */
     static class FakeBackend implements Backend {
         final AtomicInteger limitsCalls = new AtomicInteger();
-        volatile String lastPrompt;
+        final AtomicInteger inFlight = new AtomicInteger(), maxInFlight = new AtomicInteger();
+        volatile String lastPrompt, lastChatId;
+        volatile boolean lastKeep, parallel;
+        volatile long pauseMs;
         volatile IOException failWith;
+
+        @Override public boolean parallelChats() { return parallel; }
 
         @Override public JsonNode limits() { limitsCalls.incrementAndGet(); return M.createObjectNode(); }
 
         @Override public Generation run(String prompt, Path ref, String chatId, long timeoutMs) { throw new AssertionError("chat must not use run()"); }
 
-        @Override public Generation chat(String prompt, long timeoutMs) throws IOException {
+        @Override public Generation chat(String prompt, String chatId, boolean keep, long timeoutMs) throws IOException {
             if (failWith != null) throw failWith;
-            lastPrompt = prompt;
-            return new Generation().conversationId("conv-1").text("answer to: " + prompt);
+            lastPrompt = prompt; lastChatId = chatId; lastKeep = keep;
+            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            try { if (pauseMs > 0) Thread.sleep(pauseMs); } catch (InterruptedException e) { throw new IOException(e); } finally { inFlight.decrementAndGet(); }
+            return new Generation().conversationId(chatId != null ? chatId : "conv-1").currentNode("node-9").text("answer to: " + prompt);
         }
     }
 
@@ -103,7 +113,7 @@ class ChatCompletionsTest {
 
     @Test void chatIsLoggedWithoutThePrompt(@TempDir Path dir) throws Exception {
         var file = dir.resolve("u.jsonl");
-        new Cgw(backend, 2, new UsageLog(file, "T1")).chat("secret prompt text", 1000);
+        new Cgw(backend, 2, new UsageLog(file, "T1")).chat("secret prompt text", null, false, 1000);
         var log = java.nio.file.Files.readString(file);
         assertTrue(log.contains("\"chat\""), log);
         assertFalse(log.contains("secret prompt text"), log);
@@ -115,9 +125,54 @@ class ChatCompletionsTest {
             public JsonNode limits() { return M.createObjectNode(); }
             public Generation run(String prompt, Path ref, String chatId, long t) { seen[0] = prompt; seen[1] = ref; seen[2] = chatId; return new Generation().text("ok"); }
         };
-        assertEquals("ok", b.chat("hi", 1000).text());
+        assertEquals("ok", b.chat("hi", null, false, 1000).text());
         assertEquals("hi", seen[0]);
         assertNull(seen[1]);
         assertNull(seen[2]);
+        b.chat("again", "chat-7", false, 1000);
+        assertEquals("chat-7", seen[2]);
+        assertFalse(b.parallelChats(), "a backend that does not say otherwise is serialised");
+    }
+
+    @Test void chatIdContinuesThatConversationAndIsReturned() throws Exception {
+        var j = M.readTree(post("{\"chat_id\":\"abc-123\",\"messages\":[{\"role\":\"user\",\"content\":\"next\"}]}").body());
+        assertEquals("abc-123", backend.lastChatId);
+        assertEquals("abc-123", j.path("conversation_id").asText());
+        assertEquals("node-9", j.path("last_message_id").asText());
+    }
+
+    @Test void newChatReturnsItsIdAndKeepIsPassedOn() throws Exception {
+        var j = M.readTree(post("{\"keep\":true,\"messages\":[{\"role\":\"user\",\"content\":\"x\"}]}").body());
+        assertNull(backend.lastChatId);
+        assertTrue(backend.lastKeep);
+        assertEquals("conv-1", j.path("conversation_id").asText());
+        post("{\"messages\":[{\"role\":\"user\",\"content\":\"y\"}]}");
+        assertFalse(backend.lastKeep, "keep defaults to false");
+    }
+
+    @Test void malformedJsonIs400() throws Exception {
+        assertEquals(400, post("{not json").statusCode());
+        assertEquals(400, post("").statusCode());
+    }
+
+    int peakParallelism(boolean parallel) throws Exception {
+        backend.parallel = parallel;
+        backend.pauseMs = 150;
+        var cgw = new Cgw(backend, 2, new UsageLog(java.nio.file.Files.createTempFile("u", ".jsonl"), "T1"));
+        var pool = Executors.newFixedThreadPool(4);
+        try {
+            List<Callable<Generation>> calls = List.of(() -> cgw.chat("a", null, false, 1000), () -> cgw.chat("b", null, false, 1000),
+                () -> cgw.chat("c", null, false, 1000), () -> cgw.chat("d", null, false, 1000));
+            for (var f : pool.invokeAll(calls)) f.get();
+        } finally { pool.shutdownNow(); }
+        return backend.maxInFlight.get();
+    }
+
+    @Test void aBackendThatCannotRunChatsInParallelGetsThemOneAtATime() throws Exception {
+        assertEquals(1, peakParallelism(false));
+    }
+
+    @Test void aParallelBackendReallyRunsChatsAtTheSameTime() throws Exception {
+        assertTrue(peakParallelism(true) > 1);
     }
 }
