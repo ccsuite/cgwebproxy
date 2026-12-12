@@ -9,7 +9,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 @Command(name = "cgw", mixinStandardHelpOptions = true, description = "ChatGPT web proxy: image generation with a reference image and chat continuation, quota tracked per account.",
-    subcommands = {Setup.InstallCmd.class, Setup.UpdateCmd.class, Login.class, Accounts.class, Main.Widget.class, Main.Usage.class, Main.Gen.class, Main.Serve.class})
+    subcommands = {Setup.InstallCmd.class, Setup.UpdateCmd.class, Login.class, Accounts.class, Main.Widget.class, Main.Usage.class, Main.Gen.class, Main.Chat.class, Main.Serve.class})
 public class Main {
     public static void main(String[] a) { System.exit(new CommandLine(new Main()).execute(a)); }
 
@@ -51,6 +51,20 @@ public class Main {
             g.files().forEach(System.out::println);
             System.err.println("chat " + g.conversationId() + " | images charged " + g.imagesUsed() + " | image_gen left " + g.quotaAfter().path("image_gen").path("remaining").asInt()
                 + " (resets " + g.quotaAfter().path("image_gen").path("resetAfter").asText() + ")" + (g.text().isBlank() ? "" : "\n" + g.text()));
+            return 0;
+        }
+    }
+
+    @Command(name = "chat", description = "Ask ChatGPT one text question (new chat, or --chat to continue one) and print the answer. Costs no image quota.")
+    static class Chat extends Base {
+        @Parameters(description = "prompt") String prompt;
+        @Option(names = "--chat", description = "continue this conversation id (default: new chat)") String chat;
+        @Option(names = "--keep", description = "keep a new chat (default: it is deleted on ChatGPT after the answer, and a deleted chat cannot be continued); needed for --chat later") boolean keep;
+
+        public Integer call() throws Exception {
+            var g = open().chat(prompt, chat, keep, timeout * 1000L);
+            System.out.println(g.text());
+            System.err.println("chat " + g.conversationId());
             return 0;
         }
     }

@@ -26,11 +26,19 @@ Add `--start-at-login` to start the taskbar card when you sign in. Update with `
 
 `cgw --help` and `cgw <command> --help` list the options. `cgw serve` offers a local HTTP API on 127.0.0.1.
 
+Text chat costs no image quota:
+
+    cgw chat "Explain tides in one sentence."
+    cgw chat --keep "Remember the word pineapple."     # prints "chat <id>" on stderr
+    cgw chat --chat <id> "What was the word?"
+
+A new chat is deleted on ChatGPT right after the answer, so throwaway questions do not fill your history. A deleted chat cannot be continued: use `--keep` for a chat you want to continue. The same is available as `POST /v1/chat/completions` on `cgw serve` (OpenAI-shaped, text only). Add `"chat_id"` to continue a chat (then send only the new message) and `"keep": true` to keep a new one; the reply carries `conversation_id`.
+
 ## What it keeps, and where
 
 Everything is under `~/ccsuite/cgwebproxy`. The files in `accounts` hold your session cookies in plain text: anyone who can read them can use your account, so never share or commit them.
 
-The local API of `cgw serve` has no password: while it runs, other programs on the machine, and possibly web pages open in your browser, can reach it and spend your quota. Run it only when you need it.
+The local API of `cgw serve` has no password: while it runs, other programs on the machine, and possibly web pages open in your browser, can reach it, spend your quota and ask your account questions. Run it only when you need it.
 
 The taskbar card uses the Windows 10 style taskbar toolbar band. Stock Windows 11 has no such band, so there the card floats.
 

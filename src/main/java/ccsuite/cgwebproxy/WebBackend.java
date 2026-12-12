@@ -47,6 +47,22 @@ public class WebBackend implements Backend {
         return g;
     }
 
+    @Override public boolean parallelChats() { return true; }
+
+    /** Text-only turn: no image quota read. A new chat is deleted afterwards (ChatGPT treats is_visible=false as a delete; best effort, also after a timeout) unless keep. */
+    @Override public Generation chat(String prompt, String chatId, boolean keep, long timeoutMs) throws IOException {
+        var parent = chatId == null ? "client-created-root" : web.json("GET", "/conversations/" + chatId, null).path("current_node").asText();
+        var since = System.currentTimeMillis() / 1000.0 - 2;
+        var id = send(prompt, null, chatId, parent);
+        try {
+            var res = Outcome.await(web, id, since, timeoutMs);
+            return new Generation().conversationId(id).currentNode(res.currentNode).text(res.text);
+        } finally {
+            if (chatId == null && !keep)
+                try { web.json("PATCH", "/conversation/" + id, M.createObjectNode().put("is_visible", false)); } catch (Exception ignored) { }
+        }
+    }
+
     ObjectNode body(String prompt, Upload up, String chatId, String parent) {
         var b = M.createObjectNode().put("action", "next").put("model", "auto").put("parent_message_id", parent).put("timezone", ZoneId.systemDefault().getId())
             .put("timezone_offset_min", offsetMinutes()).put("client_prepare_state", "success").put("is_do_not_remember", false);
