@@ -49,7 +49,11 @@ public class Server {
         if (sb.isEmpty()) { ctx.status(400).json(err("invalid_request", "messages required")); return; }
         var g = cgw.chat(sb.toString().strip(), timeoutMs);
         var out = M.createObjectNode().put("id", "chatcmpl-" + g.conversationId()).put("object", "chat.completion").put("created", System.currentTimeMillis() / 1000).put("model", "chatgpt-web");
-        out.putArray("choices").addObject().put("index", 0).put("finish_reason", "stop").putObject("message").put("role", "assistant").put("content", g.text());
+        // OpenAI wraps the answer as choices[0].message.content
+        var message = M.createObjectNode().put("role", "assistant").put("content", g.text());
+        var choice = M.createObjectNode().put("index", 0).put("finish_reason", "stop");
+        choice.set("message", message);
+        out.putArray("choices").add(choice);
         ctx.json(out);
     }
 
