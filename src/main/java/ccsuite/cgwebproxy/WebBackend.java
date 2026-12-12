@@ -47,6 +47,15 @@ public class WebBackend implements Backend {
         return g;
     }
 
+    /** Text-only turn: no image quota read, and the chat is hidden from the history list afterwards (best effort). */
+    @Override public Generation chat(String prompt, long timeoutMs) throws IOException {
+        var since = System.currentTimeMillis() / 1000.0 - 2;
+        var id = send(prompt, null, null, "client-created-root");
+        var res = Outcome.await(web, id, since, timeoutMs);
+        try { web.json("PATCH", "/conversation/" + id, M.createObjectNode().put("is_visible", false)); } catch (Exception ignored) { }
+        return new Generation().conversationId(id).currentNode(res.currentNode).text(res.text);
+    }
+
     ObjectNode body(String prompt, Upload up, String chatId, String parent) {
         var b = M.createObjectNode().put("action", "next").put("model", "auto").put("parent_message_id", parent).put("timezone", ZoneId.systemDefault().getId())
             .put("timezone_offset_min", offsetMinutes()).put("client_prepare_state", "success").put("is_do_not_remember", false);

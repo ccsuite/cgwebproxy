@@ -9,7 +9,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 @Command(name = "cgw", mixinStandardHelpOptions = true, description = "ChatGPT web proxy: image generation with a reference image and chat continuation, quota tracked per account.",
-    subcommands = {Setup.InstallCmd.class, Setup.UpdateCmd.class, Login.class, Accounts.class, Main.Widget.class, Main.Usage.class, Main.Gen.class, Main.Serve.class})
+    subcommands = {Setup.InstallCmd.class, Setup.UpdateCmd.class, Login.class, Accounts.class, Main.Widget.class, Main.Usage.class, Main.Gen.class, Main.Chat.class, Main.Serve.class})
 public class Main {
     public static void main(String[] a) { System.exit(new CommandLine(new Main()).execute(a)); }
 
@@ -53,6 +53,13 @@ public class Main {
                 + " (resets " + g.quotaAfter().path("image_gen").path("resetAfter").asText() + ")" + (g.text().isBlank() ? "" : "\n" + g.text()));
             return 0;
         }
+    }
+
+    @Command(name = "chat", description = "Ask ChatGPT one text question in a new chat and print the answer. Costs no image quota.")
+    static class Chat extends Base {
+        @Parameters(description = "prompt") String prompt;
+
+        public Integer call() throws Exception { System.out.println(open().chat(prompt, timeout * 1000L).text()); return 0; }
     }
 
     @Command(name = "widget", description = "The daily-quota card in a tray app: two bars per account and for ALL (share of the daily images used, share of the 24 h window gone). One instance: run it again to show the card.")
